@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax check (bash -n)
+        run: bash -n install-dev-tools.sh
+
+      - name: Executable bit check
+        run: test -x install-dev-tools.sh
+
+      - name: ShellCheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y shellcheck
+          fi
+          shellcheck --version
+          shellcheck -S warning install-dev-tools.sh
+
+      - name: "--help"
+        run: ./install-dev-tools.sh --help
+
+      - name: "--check --no-log"
+        run: ./install-dev-tools.sh --check --no-log
+
+      - name: "--dry-run --no-log"
+        run: ./install-dev-tools.sh --dry-run --no-log
+
+      - name: "--dry-run with tool selection flags"
+        run: ./install-dev-tools.sh --dry-run --no-log --no-plugins --no-gcloud --with-docker --with-glab --with-psql
+
+      - name: "--dry-run --only=claude,codex,grok,antigravity"
+        run: ./install-dev-tools.sh --dry-run --no-log --only=claude,codex,grok,antigravity
+
+      - name: Invalid option exits with code 2
+        run: |
+          set +e
+          ./install-dev-tools.sh --not-a-real-flag
+          code=$?
+          set -e
+          echo "exit code: $code"
+          if [ "$code" -ne 2 ]; then
+            echo "Expected exit code 2, got $code"
+            exit 1
+          fi
+
+  windows:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parser check (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path .\install-dev-tools.ps1).Path, [ref]$null, [ref]$errors) | Out-Null
+          Write-Host "Windows PowerShell $($PSVersionTable.PSVersion): $($errors.Count) parse error(s)"
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host "  $($_.Extent.StartLineNumber): $($_.Message)" }
+            exit 1
+          }
+
+      - name: Parser check (PowerShell 7)
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path .\install-dev-tools.ps1).Path, [ref]$null, [ref]$errors) | Out-Null
+          Write-Host "PowerShell $($PSVersionTable.PSVersion): $($errors.Count) parse error(s)"
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Host "  $($_.Extent.StartLineNumber): $($_.Message)" }
+            exit 1
+          }
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module -Name PSScriptAnalyzer -Repository PSGallery -Scope CurrentUser -Force
+          }
+          Import-Module PSScriptAnalyzer
+          $errs = @(Invoke-ScriptAnalyzer -Path .\install-dev-tools.ps1 -Severity Error)
+          $warns = @(Invoke-ScriptAnalyzer -Path .\install-dev-tools.ps1 -Severity Warning)
+          Write-Host "PSScriptAnalyzer: $($errs.Count) error(s), $($warns.Count) warning(s)"
+          if ($warns.Count -gt 0) {
+            Write-Host "Warnings (informational, do not fail the build):"
+            $warns | Format-Table -AutoSize -Wrap RuleName, Line, Message | Out-String -Width 250 | Write-Host
+          }
+          if ($errs.Count -gt 0) {
+            Write-Host "Errors:"
+            $errs | Format-Table -AutoSize -Wrap RuleName, Line, Message | Out-String -Width 250 | Write-Host
+            exit 1
+          }
+
+      - name: "-Help (Windows PowerShell 5.1)"
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\install-dev-tools.ps1 -Help
+
+      - name: "-Check -NoLog (Windows PowerShell 5.1)"
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\install-dev-tools.ps1 -Check -NoLog
+
+      - name: "-DryRun -NoLog (Windows PowerShell 5.1)"
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\install-dev-tools.ps1 -DryRun -NoLog
+
+      - name: "-DryRun with tool selection flags (Windows PowerShell 5.1)"
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\install-dev-tools.ps1 -DryRun -NoLog -NoPlugins -No gcloud,claude-desktop -With docker,glab,psql
+
+      - name: "-DryRun -Only claude,codex,grok,antigravity (Windows PowerShell 5.1)"
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\install-dev-tools.ps1 -DryRun -NoLog -Only claude,codex,grok,antigravity
+
+      - name: "Linux-style flags --dry-run --no-log (Windows PowerShell 5.1)"
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\install-dev-tools.ps1 --dry-run --no-log
+
+      - name: Invalid option exits with code 2 (Windows PowerShell 5.1)
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\install-dev-tools.ps1 --not-a-real-flag
+          $code = $LASTEXITCODE
+          Write-Host "exit code: $code"
+          if ($code -ne 2) {
+            Write-Host "Expected exit code 2, got $code"
+            exit 1
+          }
+          exit 0
+
+      - name: "-DryRun -NoLog (PowerShell 7)"
+        shell: pwsh
+        run: pwsh -NoProfile -File .\install-dev-tools.ps1 -DryRun -NoLog

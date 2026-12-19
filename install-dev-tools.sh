@@ -293,7 +293,15 @@ ensure_npm_global_writable() {
   fi
 }
 npm_global() {
-  have npm || { warn "Needs Node.js first."; return 1; }
+  if ! have npm; then
+    if [ "$DRY" = 1 ]; then
+      if selected node; then note "[dry-run] npm isn't installed yet; would run: npm install -g $* once Node.js is installed"
+      else note "[dry-run] npm isn't installed and Node.js isn't selected in this run; this step needs Node.js first"; fi
+      return 0
+    fi
+    warn "Needs Node.js first."
+    return 1
+  fi
   ensure_npm_global_writable || return 1
   run npm install -g --no-audit --no-fund --no-update-notifier --loglevel=error "$@" || return 1
   use_dir "$(npm_global_prefix)/bin"
@@ -637,9 +645,21 @@ CC_PLUGINS=(
   "gemini-cli-extensions/conductor|conductor|conductor@conductor"          # Google: Conductor
 )
 t_claude_plugins() {
-  have claude || [ -x "$HOME/.local/bin/claude" ] || { warn "Needs Claude Code first."; return 1; }
-  use_dir "$HOME/.local/bin"
   local entry src mkt id rc=0
+  if ! have claude && [ ! -x "$HOME/.local/bin/claude" ]; then
+    if [ "$DRY" = 1 ]; then
+      if selected claude; then note "[dry-run] Claude Code isn't installed yet; would add/update the Claude Code plugins once Claude Code is installed"
+      else note "[dry-run] Claude Code isn't installed and isn't selected in this run; the plugins need Claude Code first"; fi
+      for entry in "${CC_PLUGINS[@]}"; do
+        IFS='|' read -r src mkt id <<<"$entry"
+        note "[dry-run] would add/update Claude Code plugin $id (from $src)"
+      done
+      return 0
+    fi
+    warn "Needs Claude Code first."
+    return 1
+  fi
+  use_dir "$HOME/.local/bin"
   for entry in "${CC_PLUGINS[@]}"; do
     IFS='|' read -r src mkt id <<<"$entry"
     if [ "$DRY" = 1 ]; then note "[dry-run] would add/update Claude Code plugin $id (from $src)"; continue; fi
@@ -659,7 +679,15 @@ v_claude_plugins() {
 }
 
 t_agy_plugins() { # Antigravity has no plugin update command: update = reinstall from the latest source
-  have agy || [ -x "$HOME/.local/bin/agy" ] || { warn "Needs the Antigravity CLI first."; return 1; }
+  if ! have agy && [ ! -x "$HOME/.local/bin/agy" ]; then
+    if [ "$DRY" = 1 ]; then
+      if selected antigravity; then note "[dry-run] the Antigravity CLI isn't installed yet; would install/refresh the Antigravity plugin conductor (gemini-cli-extensions/conductor) once the Antigravity CLI is installed"
+      else note "[dry-run] the Antigravity CLI isn't installed and isn't selected in this run; the plugin needs the Antigravity CLI first"; fi
+      return 0
+    fi
+    warn "Needs the Antigravity CLI first."
+    return 1
+  fi
   use_dir "$HOME/.local/bin"
   if [ "$DRY" = 1 ]; then note "[dry-run] would install/refresh the Antigravity plugin conductor (gemini-cli-extensions/conductor)"; return 0; fi
   local name=conductor url="https://github.com/gemini-cli-extensions/conductor"

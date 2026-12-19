@@ -524,7 +524,16 @@ $CcPlugins = @(
 )
 function Install-CcPlugins {
     $claude = Get-Program 'claude'
-    if (-not $claude) { $claude = Join-Path $HOME '.local\bin\claude.exe'; if (-not (Test-Path $claude)) { Write-Warn 'Needs Claude Code first.'; return $false } }
+    if (-not $claude) { $claude = Join-Path $HOME '.local\bin\claude.exe'; if (-not (Test-Path $claude)) { $claude = $null } }
+    if (-not $claude) {
+        if ($DryRun) {
+            if (Test-Selected 'claude') { Write-Note "[dry-run] Claude Code isn't installed yet; would add/update the Claude Code plugins once Claude Code is installed" }
+            else { Write-Note "[dry-run] Claude Code isn't installed and isn't selected in this run; the plugins need Claude Code first" }
+            foreach ($pl in $CcPlugins) { Write-Plan "add/update Claude Code plugin $($pl.Id) (from $($pl.Source))" }
+            return $true
+        }
+        Write-Warn 'Needs Claude Code first.'; return $false
+    }
     $installed = ''
     if (-not $DryRun) { $installed = (& $claude plugin list 2>$null) | Out-String }
     $allOk = $true
@@ -542,7 +551,15 @@ function Install-CcPlugins {
 function Install-AgyPlugins {
     # Antigravity has no plugin update command: update = reinstall from the latest source.
     $agy = Get-Program 'agy'
-    if (-not $agy) { $agy = Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'; if (-not (Test-Path $agy)) { Write-Warn 'Needs the Antigravity CLI first.'; return $false } }
+    if (-not $agy) { $agy = Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'; if (-not (Test-Path $agy)) { $agy = $null } }
+    if (-not $agy) {
+        if ($DryRun) {
+            if (Test-Selected 'antigravity') { Write-Note "[dry-run] the Antigravity CLI isn't installed yet; would install/refresh the Antigravity plugin conductor (gemini-cli-extensions/conductor) once the Antigravity CLI is installed" }
+            else { Write-Note "[dry-run] the Antigravity CLI isn't installed and isn't selected in this run; the plugin needs the Antigravity CLI first" }
+            return $true
+        }
+        Write-Warn 'Needs the Antigravity CLI first.'; return $false
+    }
     if ($DryRun) { Write-Plan 'install/refresh the Antigravity plugin conductor (gemini-cli-extensions/conductor)'; return $true }
     $name = 'conductor'
     $listed = (& $agy plugins list 2>$null) | Out-String
